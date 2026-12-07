@@ -44,6 +44,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 	switch node.Kind() {
 	// Document
 	case ast.KindDocument:
+		// Each render starts a new document: reset the section state
+		// so content preceding the first heading is not indented.
+		ctx.resetSection()
 		e := &BlockElement{
 			Block:  &bytes.Buffer{},
 			Style:  ctx.options.Styles.Document,
@@ -61,6 +64,10 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			Level: n.Level,
 			First: node.PreviousSibling() == nil,
 		}
+		if isTopLevel(node) {
+			// Headings are indented at their own level.
+			he.SectionIndent = int(headingSectionIndent(n.Level, ctx.options.SectionIndentStep))
+		}
 		return Element{
 			Exiting:  "",
 			Renderer: he,
@@ -75,18 +82,26 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 				return Element{}
 			}
 		}
+		pe := &ParagraphElement{
+			First: node.PreviousSibling() == nil,
+		}
+		if isTopLevel(node) {
+			pe.SectionIndent = int(ctx.sectionIndent())
+		}
 		return Element{
-			Renderer: &ParagraphElement{
-				First: node.PreviousSibling() == nil,
-			},
+			Renderer: pe,
 			Finisher: &ParagraphElement{},
 		}
 
 	// Blockquote
 	case ast.KindBlockquote:
+		s := cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.BlockQuote, false)
+		if isTopLevel(node) {
+			s.Indent = addStyleIndent(s.Indent, ctx.sectionIndent())
+		}
 		e := &BlockElement{
 			Block:  &bytes.Buffer{},
-			Style:  cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.BlockQuote, false),
+			Style:  s,
 			Margin: true,
 		}
 		return Element{
@@ -102,14 +117,25 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			var i uint
 			s.Indent = &i
 		}
+		nested := false
 		n := node.Parent()
 		for n != nil {
 			if n.Kind() == ast.KindList {
 				i := ctx.options.Styles.List.LevelIndent
 				s.Indent = &i
+				nested = true
 				break
 			}
 			n = n.Parent()
+		}
+		if !nested {
+			// A top-level list gets the configurable base indent,
+			// on top of which the per-level nesting indent applies
+			// unchanged.
+			s.Indent = addStyleIndent(s.Indent, uint(max(ctx.options.ListBaseIndent, 0)))
+			if isTopLevel(node) {
+				s.Indent = addStyleIndent(s.Indent, ctx.sectionIndent())
+			}
 		}
 
 		e := &BlockElement{
@@ -175,9 +201,19 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		if n.HardLineBreak() || n.SoftLineBreak() {
 			s += "\n"
 		}
+		text := html.UnescapeString(s)
+		if ctx.options.extraLinkIndex != nil && !isInsideLinkText(node) {
+			// The caller supplied extra links: match them in this
+			// text and render the matches as links.
+			if elements := ctx.splitByExtraLinks(text); elements != nil {
+				return Element{
+					Renderer: &CompoundElement{Elements: elements},
+				}
+			}
+		}
 		return Element{
 			Renderer: &BaseElement{
-				Token: html.UnescapeString(s),
+				Token: text,
 				Style: ctx.options.Styles.Text,
 			},
 		}
@@ -213,15 +249,20 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		return Element{
 			Entering: "",
 			Exiting:  "",
-			Renderer: &BaseElement{
+			Renderer: indentedElement(ctx, node, &BaseElement{
 				Style: ctx.options.Styles.HorizontalRule,
-			},
+			}),
 		}
 
 	// Links
 	case ast.KindLink:
 		n := node.(*ast.Link)
-		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node)
+		// When destinations are hidden, table links render inline: the
+		// numbered reference list that their [N] suffixes point at is
+		// suppressed, so the suffixes would dangle.
+		isFooterLinks := !ctx.options.InlineTableLinks &&
+			ctx.options.LinkDestinationPolicy != LinkDestinationsHidden &&
+			isInsideTable(node)
 
 		var children []ElementRenderer
 		content, err := nodeContent(node, source)
@@ -255,7 +296,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 	case ast.KindAutoLink:
 		n := node.(*ast.AutoLink)
 		u := string(n.URL(source))
-		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node)
+		isFooterLinks := !ctx.options.InlineTableLinks &&
+			ctx.options.LinkDestinationPolicy != LinkDestinationsHidden &&
+			isInsideTable(node)
 
 		var children []ElementRenderer
 		nn := n.FirstChild()
@@ -305,7 +348,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 	case ast.KindImage:
 		n := node.(*ast.Image)
 		text := string(n.Text(source)) //nolint: staticcheck
-		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node)
+		isFooterLinks := !ctx.options.InlineTableLinks &&
+			ctx.options.LinkDestinationPolicy != LinkDestinationsHidden &&
+			isInsideTable(node)
 
 		if isFooterLinks {
 			if text == "" {
@@ -341,8 +386,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		return Element{
 			Entering: "\n",
 			Renderer: &CodeBlockElement{
-				Code:     s,
-				Language: string(n.Language(source)),
+				Code:          s,
+				Language:      string(n.Language(source)),
+				SectionIndent: sectionIndentOf(ctx, node),
 			},
 		}
 
@@ -357,7 +403,8 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		return Element{
 			Entering: "\n",
 			Renderer: &CodeBlockElement{
-				Code: s,
+				Code:          s,
+				SectionIndent: sectionIndentOf(ctx, node),
 			},
 		}
 
@@ -377,6 +424,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		te := &TableElement{
 			table:  table,
 			source: source,
+		}
+		if isTopLevel(node) {
+			te.SectionIndent = int(ctx.sectionIndent())
 		}
 		return Element{
 			Entering: "\n",
@@ -416,14 +466,14 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		n := node.(*ast.HTMLBlock)
 		if ctx.options.ImageProtocol != ImageProtocolNone {
 			if el := parseHTMLImages(ctx, string(n.Text(source))); el != nil { //nolint: staticcheck
-				return Element{Renderer: el}
+				return Element{Renderer: indentedElement(ctx, node, el)}
 			}
 		}
 		return Element{
-			Renderer: &BaseElement{
+			Renderer: indentedElement(ctx, node, &BaseElement{
 				Token: ctx.SanitizeHTML(string(n.Text(source)), true), //nolint: staticcheck
 				Style: ctx.options.Styles.HTMLBlock.StylePrimitive,
-			},
+			}),
 		}
 	case ast.KindRawHTML:
 		n := node.(*ast.RawHTML)
@@ -441,9 +491,13 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 
 	// Definition Lists
 	case astext.KindDefinitionList:
+		s := cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.DefinitionList, false)
+		if isTopLevel(node) {
+			s.Indent = addStyleIndent(s.Indent, ctx.sectionIndent())
+		}
 		e := &BlockElement{
 			Block:   &bytes.Buffer{},
-			Style:   cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.DefinitionList, false),
+			Style:   s,
 			Margin:  true,
 			Newline: true,
 		}
@@ -488,4 +542,64 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		fmt.Println("Warning: unhandled element", node.Kind().String())
 		return Element{}
 	}
+}
+
+// isTopLevel reports whether node is a direct child of the document, i.e.
+// a block whose lines the section indentation option indents.
+func isTopLevel(node ast.Node) bool {
+	p := node.Parent()
+	return p != nil && p.Kind() == ast.KindDocument
+}
+
+// sectionIndentOf returns the section indentation of a top-level node, and
+// zero for nested ones, which the enclosing block already indents.
+func sectionIndentOf(ctx RenderContext, node ast.Node) int {
+	if !isTopLevel(node) {
+		return 0
+	}
+	return int(ctx.sectionIndent())
+}
+
+// isInsideLinkText reports whether node lies inside an existing link,
+// autolink or image: text inside an existing explicit link is never
+// re-matched as an extra link.
+func isInsideLinkText(node ast.Node) bool {
+	for n := node.Parent(); n != nil; n = n.Parent() {
+		switch n.Kind() {
+		case ast.KindLink, ast.KindAutoLink, ast.KindImage:
+			return true
+		}
+	}
+	return false
+}
+
+// indentedElement wraps a renderer so that every line it renders is
+// indented by the node's section indentation. Blocks that render through
+// their own margin writer apply the indentation themselves; this is for
+// elements that write directly into the enclosing block.
+func indentedElement(ctx RenderContext, node ast.Node, r ElementRenderer) ElementRenderer {
+	indent := sectionIndentOf(ctx, node)
+	if indent == 0 {
+		return r
+	}
+	return &indentedRenderer{renderer: r, indent: indent}
+}
+
+// An indentedRenderer renders its delegate through an indent writer.
+type indentedRenderer struct {
+	renderer ElementRenderer
+	indent   int
+}
+
+// Render renders the indented element.
+func (e *indentedRenderer) Render(w io.Writer, ctx RenderContext) error {
+	iw := NewIndentWriter(w, e.indent, nil)
+	if err := e.renderer.Render(iw, ctx); err != nil {
+		_ = iw.Close() //nolint:errcheck
+		return err
+	}
+	if err := iw.Close(); err != nil {
+		return fmt.Errorf("glamour: error closing indent writer: %w", err)
+	}
+	return nil
 }

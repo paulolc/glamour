@@ -1,6 +1,7 @@
 package ansi
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 
@@ -23,6 +24,11 @@ const (
 type CodeBlockElement struct {
 	Code     string
 	Language string
+
+	// SectionIndent is the section indentation of the code block. It is
+	// zero for code blocks nested inside other blocks, which the
+	// enclosing block already indents.
+	SectionIndent int
 }
 
 func chromaStyle(style StylePrimitive) string {
@@ -123,7 +129,7 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		style = styles.Get(rules.Theme)
 	}
 
-	iw := NewIndentWriter(w, int(indentation+margin), func(_ io.Writer) {
+	iw := NewIndentWriter(w, int(indentation+margin)+e.SectionIndent, func(_ io.Writer) {
 		_, _ = renderText(w, bs.Current().Style.StylePrimitive, " ")
 	})
 	defer iw.Close() //nolint:errcheck
@@ -131,21 +137,31 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	if style != nil {
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
 
-		err := highlight(iw, e.Code, e.Language, formatter, style)
+		var code bytes.Buffer
+		err := highlight(&code, e.Code, e.Language, formatter, style)
 		if err != nil {
 			return fmt.Errorf("glamour: error highlighting code: %w", err)
+		}
+		if _, err := io.WriteString(iw, ctx.injectCodeLinks(code.String())); err != nil {
+			return fmt.Errorf("glamour: error writing code: %w", err)
 		}
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockSuffix)
 		return nil
 	}
 
 	// fallback rendering
+	var code bytes.Buffer
 	el := &BaseElement{
 		Token: e.Code,
 		Style: rules.StylePrimitive,
 	}
-
-	return el.Render(iw, ctx)
+	if err := el.Render(&code, ctx); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(iw, ctx.injectCodeLinks(code.String())); err != nil {
+		return fmt.Errorf("glamour: error writing code: %w", err)
+	}
+	return nil
 }
 
 // highlight writes code to w, colored with style. It chooses the lexer and

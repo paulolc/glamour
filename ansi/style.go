@@ -121,6 +121,11 @@ type StyleConfig struct {
 	Link     StylePrimitive `json:"link,omitempty"`
 	LinkText StylePrimitive `json:"link_text,omitempty"`
 
+	// BrokenLink styles links whose destination is marked broken via
+	// [Options.BrokenDestinations]. When it is not configured, a built-in
+	// default (red, crossed out) is used.
+	BrokenLink StylePrimitive `json:"broken_link,omitempty"`
+
 	Image     StylePrimitive `json:"image,omitempty"`
 	ImageText StylePrimitive `json:"image_text,omitempty"`
 
@@ -143,6 +148,40 @@ func cascadeStyles(s ...StyleBlock) StyleBlock {
 		r = cascadeStyle(r, v, true)
 	}
 	return r
+}
+
+// isZeroStylePrimitive reports whether s leaves every style attribute unset.
+func isZeroStylePrimitive(s StylePrimitive) bool {
+	return s.BlockPrefix == "" &&
+		s.BlockSuffix == "" &&
+		s.Prefix == "" &&
+		s.Suffix == "" &&
+		s.Color == nil &&
+		s.BackgroundColor == nil &&
+		s.Underline == nil &&
+		s.Bold == nil &&
+		s.Upper == nil &&
+		s.Lower == nil &&
+		s.Title == nil &&
+		s.Italic == nil &&
+		s.CrossedOut == nil &&
+		s.Faint == nil &&
+		s.Conceal == nil &&
+		s.Inverse == nil &&
+		s.Blink == nil &&
+		s.Format == ""
+}
+
+// addStyleIndent returns an indent pointer equal to the given one plus n, or
+// a new pointer holding n when the given one is nil. The original pointer is
+// never mutated: indent pointers are shared through the style config.
+func addStyleIndent(indent *uint, n uint) *uint {
+	if indent == nil {
+		v := n
+		return &v
+	}
+	v := *indent + n
+	return &v
 }
 
 func cascadeStylePrimitives(s ...StylePrimitive) StylePrimitive {

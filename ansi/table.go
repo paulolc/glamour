@@ -20,6 +20,15 @@ type TableElement struct {
 
 	tableImages []tableLink
 	tableLinks  []tableLink
+
+	// SectionIndent indents the table by the section indentation option;
+	// it is zero for tables nested inside other blocks, which the
+	// enclosing block already indents.
+	SectionIndent int
+
+	// hasHeader records whether a header row was rendered, so the frame
+	// option can tell header lines from body lines.
+	hasHeader bool
 }
 
 // A TableRowElement is used to render a single row in a table.
@@ -48,7 +57,7 @@ func (e *TableElement) Render(w io.Writer, ctx RenderContext) error {
 		margin = *rules.Margin
 	}
 
-	iw := NewIndentWriter(w, int(indentation+margin), func(_ io.Writer) {
+	iw := NewIndentWriter(w, int(indentation+margin)+e.SectionIndent, func(_ io.Writer) {
 		_, _ = renderText(w, bs.Current().Style.StylePrimitive, " ")
 	})
 	defer iw.Close() //nolint:errcheck
@@ -57,11 +66,17 @@ func (e *TableElement) Render(w io.Writer, ctx RenderContext) error {
 
 	_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
 	_, _ = renderText(iw, style, rules.Prefix)
-	width := int(ctx.blockStack.Width(ctx))
+	width := int(ctx.blockStack.Width(ctx)) - e.SectionIndent
 
 	wrap := true
 	if ctx.options.TableWrap != nil {
 		wrap = *ctx.options.TableWrap
+	}
+	// The heavy box frame adds two columns of outer border around the
+	// table, so the cell grid renders two columns narrower and the framed
+	// table fits its block exactly, as the unframed one does.
+	if ctx.options.TableFrame == TableFrameHeavyBox {
+		width = max(width-2, 0)
 	}
 	ctx.table.lipgloss = table.New().Width(width).Wrap(wrap)
 
@@ -105,18 +120,29 @@ func (e *TableElement) setStyles(ctx RenderContext) {
 
 func (e *TableElement) setBorders(ctx RenderContext) {
 	rules := ctx.options.Styles.Table
-	border := lipgloss.NormalBorder()
 
-	if rules.RowSeparator != nil && rules.ColumnSeparator != nil {
-		border = lipgloss.Border{
-			Top:    *rules.RowSeparator,
-			Bottom: *rules.RowSeparator,
-			Left:   *rules.ColumnSeparator,
-			Right:  *rules.ColumnSeparator,
-			Middle: *rules.CenterSeparator,
+	if ctx.options.TableFrame == TableFrameHeavyBox {
+		// The frame replaces every separator with its own glyphs, so
+		// the lipgloss border is just scaffolding: fixed, distinct,
+		// one-cell glyphs. The style's separator characters are
+		// ignored in this mode. Row separators are rendered so the
+		// frame can tell where each row starts, which the wrapped
+		// lines of a tall cell would otherwise hide.
+		ctx.table.lipgloss.Border(frameScaffoldBorder())
+		ctx.table.lipgloss.BorderRow(true)
+	} else {
+		border := lipgloss.NormalBorder()
+		if rules.RowSeparator != nil && rules.ColumnSeparator != nil {
+			border = lipgloss.Border{
+				Top:    *rules.RowSeparator,
+				Bottom: *rules.RowSeparator,
+				Left:   *rules.ColumnSeparator,
+				Right:  *rules.ColumnSeparator,
+				Middle: *rules.CenterSeparator,
+			}
 		}
+		ctx.table.lipgloss.Border(border)
 	}
-	ctx.table.lipgloss.Border(border)
 	ctx.table.lipgloss.BorderTop(false)
 	ctx.table.lipgloss.BorderLeft(false)
 	ctx.table.lipgloss.BorderRight(false)
@@ -129,6 +155,7 @@ func (e *TableElement) Finish(_ io.Writer, ctx RenderContext) error {
 		ctx.table.lipgloss = nil
 		ctx.table.tableImages = nil
 		ctx.table.tableLinks = nil
+		ctx.table.hasHeader = false
 	}()
 
 	rules := ctx.options.Styles.Table
@@ -136,8 +163,13 @@ func (e *TableElement) Finish(_ io.Writer, ctx RenderContext) error {
 	e.setStyles(ctx)
 	e.setBorders(ctx)
 
+	out := ctx.table.lipgloss.String()
+	if ctx.options.TableFrame == TableFrameHeavyBox {
+		out = e.frameTable(ctx, out, ctx.table.hasHeader)
+	}
+
 	ow := ctx.blockStack.Current().Block
-	if _, err := ow.WriteString(ctx.table.lipgloss.String()); err != nil {
+	if _, err := ow.WriteString(out); err != nil {
 		return fmt.Errorf("glamour: error writing to buffer: %w", err)
 	}
 
@@ -167,6 +199,7 @@ func (e *TableHeadElement) Finish(_ io.Writer, ctx RenderContext) error {
 		return nil
 	}
 
+	ctx.table.hasHeader = len(ctx.table.header) > 0
 	ctx.table.lipgloss.Headers(ctx.table.header...)
 	ctx.table.header = []string{}
 	return nil

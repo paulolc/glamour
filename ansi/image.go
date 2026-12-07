@@ -239,8 +239,13 @@ func (e *ImageElement) Render(w io.Writer, ctx RenderContext) error {
 	// affect the order of the text rendered below.
 	imageDisplayed, imageErr := e.displayImage(ctx, w, link)
 
+	// When link destinations are hidden, the image's URL is suppressed
+	// after its text — unless the image has no text, in which case the URL
+	// is all the reader would ever see of it.
+	hideURL := ctx.options.LinkDestinationPolicy == LinkDestinationsHidden && len(e.Text) > 0
+
 	style := ctx.options.Styles.ImageText
-	if e.TextOnly || imageDisplayed {
+	if e.TextOnly || imageDisplayed || hideURL {
 		// No URL follows the text, so don't render its arrow.
 		style.Format = strings.TrimSuffix(style.Format, " →")
 	}
@@ -257,7 +262,7 @@ func (e *ImageElement) Render(w io.Writer, ctx RenderContext) error {
 		}
 	}
 
-	if e.TextOnly || len(e.URL) == 0 || imageDisplayed {
+	if e.TextOnly || len(e.URL) == 0 || imageDisplayed || hideURL {
 		return nil
 	}
 

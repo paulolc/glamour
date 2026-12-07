@@ -32,10 +32,15 @@ func (e *LinkElement) Render(w io.Writer, ctx RenderContext) error {
 	// the link text (underlined, hyperlinked) and hide the URL.
 	inline := ctx.options.HyperlinkMode == HyperlinkModeInline && e.validURL && !e.SkipText
 
-	if err := e.renderTextPart(w, ctx, inline); err != nil {
+	// When link destinations are hidden, suppress the destination printed
+	// after the link text. An autolink whose text is the URL itself keeps
+	// it: it is the link's text, not an appended destination.
+	hideHref := ctx.options.LinkDestinationPolicy == LinkDestinationsHidden && !e.SkipText
+
+	if err := e.renderTextPart(w, ctx, inline, link); err != nil {
 		return err
 	}
-	if !inline && !e.SkipHref {
+	if !inline && !e.SkipHref && !hideHref {
 		if err := e.renderHrefPart(w, ctx, link); err != nil {
 			return err
 		}
@@ -43,8 +48,8 @@ func (e *LinkElement) Render(w io.Writer, ctx RenderContext) error {
 	return nil
 }
 
-func (e *LinkElement) renderTextPart(w io.Writer, ctx RenderContext, inline bool) error {
-	style := ctx.options.Styles.LinkText
+func (e *LinkElement) renderTextPart(w io.Writer, ctx RenderContext, inline bool, link string) error {
+	style := ctx.linkTextStyle(link)
 	if inline {
 		underline := true
 		style.Underline = &underline
@@ -94,7 +99,7 @@ func (e *LinkElement) renderHrefPart(w io.Writer, ctx RenderContext, link string
 		el := &BaseElement{
 			Token:  token,
 			Prefix: prefix,
-			Style:  ctx.options.Styles.Link,
+			Style:  ctx.linkStyle(link),
 		}
 		if err := el.Render(w, ctx); err != nil {
 			return err

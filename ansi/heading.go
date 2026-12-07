@@ -12,6 +12,12 @@ import (
 type HeadingElement struct {
 	Level int
 	First bool
+
+	// SectionIndent is the section indentation of the heading itself:
+	// headings are indented at their own level. It is zero for headings
+	// nested inside other blocks, which the enclosing block already
+	// indents.
+	SectionIndent int
 }
 
 const (
@@ -41,6 +47,17 @@ func (e *HeadingElement) Render(w io.Writer, ctx RenderContext) error {
 		rules = cascadeStyles(rules, ctx.options.Styles.H5)
 	case h6:
 		rules = cascadeStyles(rules, ctx.options.Styles.H6)
+	}
+
+	// The heading sets the section its content belongs to.
+	ctx.setSection(e.Level)
+
+	if ctx.options.H1Uppercase && e.Level == h1 {
+		upper := true
+		rules.Upper = &upper
+	}
+	if e.SectionIndent > 0 {
+		rules.Indent = addStyleIndent(rules.Indent, uint(e.SectionIndent))
 	}
 
 	if !e.First {

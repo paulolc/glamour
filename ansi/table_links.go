@@ -110,6 +110,9 @@ func (e *TableElement) printTableLinks(ctx RenderContext) {
 }
 
 func (e *TableElement) shouldPrintTableLinks(ctx RenderContext) bool {
+	if ctx.options.LinkDestinationPolicy == LinkDestinationsHidden {
+		return false
+	}
 	if ctx.options.InlineTableLinks {
 		return false
 	}

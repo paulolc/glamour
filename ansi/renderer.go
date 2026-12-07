@@ -25,6 +25,36 @@ const (
 	HyperlinkModeInline
 )
 
+// LinkDestinationPolicy controls whether link destinations are rendered as
+// visible text.
+type LinkDestinationPolicy int
+
+const (
+	// LinkDestinationsShown is the default: destinations are rendered
+	// exactly as upstream glamour does.
+	LinkDestinationsShown LinkDestinationPolicy = iota
+	// LinkDestinationsHidden suppresses link destinations as visible text:
+	// the destination appended after inline link text, the numbered
+	// reference lists printed after tables, and the destinations of links
+	// and images inside tables. Link text, styling and OSC 8 hyperlink
+	// sequences are unaffected.
+	LinkDestinationsHidden
+)
+
+// TableFrame selects how a table's frame is rendered.
+type TableFrame int
+
+const (
+	// TableFrameDefault is upstream glamour's rendering: no outer border,
+	// no separators between rows.
+	TableFrameDefault TableFrame = iota
+	// TableFrameHeavyBox renders a complete box grid: a heavy outer border
+	// and header separator, light inner column separators and light
+	// separators between rows, with the junction glyphs of the glowex
+	// reference sample.
+	TableFrameHeavyBox
+)
+
 // ImageProtocol is the graphics protocol used to render images inline.
 type ImageProtocol int
 
@@ -83,6 +113,45 @@ type Options struct {
 	// useful for applications that load the images in a second pass and
 	// don't want to claim they were not loaded in between.
 	RemoteImageNotLoadedNote *string
+
+	// LinkDestinationPolicy controls whether link destinations are rendered
+	// as visible text. The zero value preserves upstream behaviour.
+	LinkDestinationPolicy LinkDestinationPolicy
+
+	// TableFrame selects how tables are framed. The zero value preserves
+	// upstream behaviour.
+	TableFrame TableFrame
+
+	// SectionIndentStep indents each section's rendered lines by
+	// (heading level - 1) * step, capped at MaxSectionIndent. Zero or
+	// negative disables the feature.
+	SectionIndentStep int
+
+	// ListBaseIndent is an extra base indent added to top-level lists, on
+	// top of which the per-level nesting indent applies unchanged.
+	ListBaseIndent int
+
+	// H1Uppercase renders H1 heading text in ALL CAPS.
+	H1Uppercase bool
+
+	// ExtraLinks are text-to-destination pairs the renderer treats as
+	// links: every occurrence of Text found in the document's text is
+	// rendered as a link to Destination. Text inside an existing explicit
+	// link is never re-matched.
+	ExtraLinks []ExtraLink
+
+	// LinksInCodeBlocks lets [ExtraLinks] match inside fenced and indented
+	// code blocks. Inline code spans are never matched.
+	LinksInCodeBlocks bool
+
+	// BrokenDestinations are destinations that render with the broken link
+	// style (see [StyleConfig.BrokenLink]).
+	BrokenDestinations []string
+
+	// extraLinkIndex and brokenDestinationSet are derived from the fields
+	// above by NewRenderContext.
+	extraLinkIndex       *extraLinkIndex
+	brokenDestinationSet map[string]struct{}
 
 	// caches holds the renderer's image caches. It is set by
 	// NewRenderContext; a nil value means images are loaded without

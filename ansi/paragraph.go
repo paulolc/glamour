@@ -12,12 +12,20 @@ import (
 // A ParagraphElement is used to render individual paragraphs.
 type ParagraphElement struct {
 	First bool
+
+	// SectionIndent is the section indentation of the paragraph. It is
+	// zero for paragraphs nested inside other blocks, which the enclosing
+	// block already indents.
+	SectionIndent int
 }
 
 // Render renders a ParagraphElement.
 func (e *ParagraphElement) Render(w io.Writer, ctx RenderContext) error {
 	bs := ctx.blockStack
 	rules := ctx.options.Styles.Paragraph
+	if e.SectionIndent > 0 {
+		rules.Indent = addStyleIndent(rules.Indent, uint(e.SectionIndent))
+	}
 
 	if !e.First {
 		_, _ = io.WriteString(w, "\n")
