@@ -95,6 +95,15 @@ several lines keep their lines together; separators appear between rows, not
 between the wrapped lines of one row. The numbered reference lists after a
 table are printed after the frame, outside it.
 
+With [section indentation](#section-indentation) enabled, the indent applies
+to the table as a whole — the frame's left border included — so the border
+lines up with the section's paragraph text instead of sitting to its left.
+The table's lipgloss rows are written straight into the enclosing block,
+bypassing the margin writer that indents paragraphs, so every rendered table
+line (and the reference lists after it) is explicitly given the section
+indent. The first line is not indented twice when a non-empty table prefix
+already put it mid-line.
+
 ### Section indentation
 
 ```go
@@ -323,7 +332,13 @@ another way; each is documented here rather than silently chosen.
    computed by the same resizer over the same content; strictly speaking
    they are up to 2 columns narrower than today's at the same block width.
    Rendering at the full width instead would overflow the wrap width and
-   mangle the frame — not a viable reading.
+   mangle the frame — not a viable reading. With section indentation on, the
+   section indent is applied to the rendered table as a whole: the table's
+   rows bypass the margin writer that indents paragraphs, so the indent that
+   the table prefix receives in `Render` never reached them and the frame's
+   border stayed at the document margin. `Finish` now indents every table
+   output line (and the reference lists after it); a non-empty table prefix
+   that already left the line mid-way is not indented a second time.
 7. The style's `row_separator`/`column_separator`/`center_separator`
    characters are ignored in frame mode: the frame has a fixed glyph set
    (the reference sample's), and the lipgloss render uses private-use

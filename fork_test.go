@@ -313,6 +313,50 @@ func TestWithTableFrameWrappedCells(t *testing.T) {
 	}
 }
 
+// TestWithTableFrameAlignsWithParagraph proves the framed table's left border
+// starts in the same column as the paragraph text around it, both at the top
+// level and inside an indented section (where the section indent applies to
+// the table as a whole, border included).
+func TestWithTableFrameAlignsWithParagraph(t *testing.T) {
+	md := "Paragraph above the table.\n\n" +
+		"| Book    | Author |\n| ------- | ------ |\n| Genesis | Moses  |\n\n" +
+		"## Section\n\n" +
+		"Paragraph inside the section.\n\n" +
+		"| Book    | Author |\n| ------- | ------ |\n| Exodus  | Moses  |\n"
+	r, err := NewTermRenderer(
+		WithStandardStyle(styles.NoTTYStyle),
+		WithWordWrap(80),
+		WithTableFrame(ansi.TableFrameHeavyBox),
+		WithSectionIndentation(0),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.Render(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var paragraphs, borders []int
+	for _, l := range visibleLines(t, b) {
+		trimmed := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(trimmed, "Paragraph"):
+			paragraphs = append(paragraphs, leadingSpaces(l))
+		case strings.HasPrefix(trimmed, "┏"):
+			borders = append(borders, leadingSpaces(l))
+		}
+	}
+	if len(paragraphs) != 2 || len(borders) != 2 {
+		t.Fatalf("expected two paragraphs and two framed tables, got paragraphs %v borders %v:\n%s", paragraphs, borders, b)
+	}
+	for i := range paragraphs {
+		if borders[i] != paragraphs[i] {
+			t.Errorf("table %d: left border at column %d, paragraph text at column %d", i+1, borders[i], paragraphs[i])
+		}
+	}
+}
+
 func TestWithTableFrameDefaultIsUpstream(t *testing.T) {
 	md := "| A | B |\n| - | - |\n| 1 | 2 |\n"
 	plain, err := NewTermRenderer(WithStandardStyle(styles.DarkStyle))
