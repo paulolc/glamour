@@ -53,6 +53,12 @@ v2.2.1; the version is declared in this document and the release notes only.
   pager's other always-on option. A render with fully default
   options still stays byte-identical to upstream.
 
+**v2.2.4** is for zogg v2.5.1, adding one option:
+`WithListItemParagraphSeparation` separates a list item's second and later
+paragraphs with a blank line instead of upstream's flush merge, so inline
+`<details>` summary/body paragraphs inside a numbered question render as
+their own lines.
+
 Contents:
 
 1. [Options](#options)
@@ -60,6 +66,7 @@ Contents:
    - [Table frame](#table-frame)
    - [Section indentation](#section-indentation)
    - [List base indent](#list-base-indent)
+   - [List item paragraph separation](#list-item-paragraph-separation)
    - [H1 uppercase](#h1-uppercase)
 2. [The link interface](#the-link-interface)
    - [Input: extra links](#input-extra-links)
@@ -176,6 +183,17 @@ glamour.WithListBaseIndent(2) // glowex uses 2
 Adds a configurable base indent to lists that are not nested inside other
 lists. The renderer's existing per-level nesting applies unchanged on top of
 it; nested lists and the content around the list are unaffected.
+
+### List item paragraph separation
+
+```go
+glamour.WithListItemParagraphSeparation()
+```
+
+A list item's second and later paragraphs are separated from what precedes
+them by a blank line. Upstream renders them flush, merging the text
+(`1. One?AnswerBody`). zogg's inline `<details>` regions become summary
+and body paragraphs inside the item and need the separation.
 
 ### H1 uppercase
 
