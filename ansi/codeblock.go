@@ -10,7 +10,6 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
-	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 )
 
@@ -297,13 +296,7 @@ func wrapCodeLines(s string, limit int) string {
 // the formatter as quick.Highlight does, but takes the style itself rather
 // than the name of a registered one.
 func highlight(w io.Writer, code, language, formatter string, style *chroma.Style) error {
-	l := lexers.Get(language)
-	if l == nil {
-		l = lexers.Analyse(code)
-	}
-	if l == nil {
-		l = lexers.Fallback
-	}
+	l := lexerFor(language, code)
 	l = chroma.Coalesce(l)
 
 	f := formatters.Get(formatter)
